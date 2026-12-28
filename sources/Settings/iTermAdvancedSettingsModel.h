@@ -338,6 +338,7 @@ extern NSString *const iTermAdvancedSettingsDidChange;
 + (BOOL)metalKeepWarmWithoutRedrawing;
 + (double)metalSlowFrameRate;
 + (BOOL)middleClickClosesTab;
++ (BOOL)newTabsOpenAtEndOfCurrentGroup;
 + (int)minCompactTabWidth;
 + (double)minimalDeslectedColoredTabAlpha;
 + (double)minimalEdgeDragSize;
