@@ -66,6 +66,15 @@ int main(int argc, const char *argv[]) {
             break;
         }
     }
+    // Finder does not supply -suite. A packaged preview must still keep its
+    // session state, preferences and socket namespace separate from iTerm.
+    NSString *previewSuite = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"iTermWorkspacePreviewSuite"];
+    if (previewSuite.length && ![iTermUserDefaults customSuiteName]) {
+        NSString *suite = [iTermTestHostIsolation suiteNameForBase:previewSuite];
+        [iTermUserDefaults setCustomSuiteName:suite];
+        NSString *prefix = [NSString stringWithFormat:@"%@.socket.", suite];
+        iTermFileDescriptorSetSocketNamePrefix(prefix.UTF8String);
+    }
     [iTermInstanceLock acquire];
     if ([[iTermUserDefaults userDefaults] boolForKey:@"MetalCaptureEnabled"]) {
         setenv("MTL_CAPTURE_ENABLED", "1", 1);

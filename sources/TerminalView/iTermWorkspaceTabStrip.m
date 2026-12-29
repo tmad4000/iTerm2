@@ -7,6 +7,7 @@
     NSPopUpButton *_picker;
     NSScrollView *_scroll;
     NSButton *_add;
+    NSButton *_addWorkspace;
     NSMutableDictionary<NSString *, NSNumber *> *_lastTab;
     int _selectedID;
     NSButton *_selectedButton;
@@ -32,14 +33,28 @@
         _scroll.automaticallyAdjustsContentInsets = NO;
         [self addSubview:_scroll];
 
-        _add = [NSButton buttonWithImage:[NSImage imageNamed:NSImageNameAddTemplate]
-                                  target:self action:@selector(add:)];
-        _add.bordered = NO;
-        _add.toolTip = @"New tab in this workspace";
-        _add.accessibilityLabel = _add.toolTip;
-        [self addSubview:_add];
+        _add = [self creationButton:@"New Tab" symbol:@"plus"
+                            toolTip:@"Open a tab in the current workspace"
+                             action:@selector(add:)];
+        _addWorkspace = [self creationButton:@"New Workspace" symbol:@"folder.badge.plus"
+                                     toolTip:@"Create a separate workspace with its own first tab"
+                                      action:@selector(addWorkspace:)];
     }
     return self;
+}
+
+- (NSButton *)creationButton:(NSString *)title
+                      symbol:(NSString *)symbol
+                     toolTip:(NSString *)toolTip
+                      action:(SEL)action {
+    NSButton *button = [NSButton buttonWithTitle:title target:self action:action];
+    button.controlSize = NSControlSizeSmall;
+    button.image = [NSImage imageWithSystemSymbolName:symbol accessibilityDescription:nil];
+    button.imagePosition = NSImageLeading;
+    button.toolTip = [NSString stringWithFormat:@"%@ — %@", title, toolTip];
+    button.accessibilityLabel = title;
+    [self addSubview:button];
+    return button;
 }
 
 - (void)drawRect:(NSRect)dirtyRect {
@@ -52,10 +67,22 @@
 - (void)layout {
     [super layout];
     CGFloat width = NSWidth(self.bounds);
-    CGFloat pickerWidth = MIN(154, floor(width * 0.30));
+    // Keep both actions outside the scrolling tab list. In narrow windows
+    // preserve distinct symbols, full tooltips and accessibility labels.
+    BOOL compact = width < 420;
+    NSCellImagePosition position = compact ? NSImageOnly : NSImageLeading;
+    if (_add.imagePosition != position) {
+        _add.imagePosition = position;
+        _addWorkspace.imagePosition = position;
+    }
+    CGFloat workspaceWidth = compact ? 34 : MAX(135, ceil(_addWorkspace.intrinsicContentSize.width));
+    CGFloat tabWidth = compact ? 34 : MAX(86, ceil(_add.intrinsicContentSize.width));
+    CGFloat pickerWidth = MAX(0, MIN(154, MIN(floor(width * 0.24), width - workspaceWidth - tabWidth - 62)));
     _picker.frame = NSMakeRect(6, 5, pickerWidth, 24);
-    _add.frame = NSMakeRect(MAX(0, width - 32), 4, 26, 26);
-    _scroll.frame = NSMakeRect(pickerWidth + 12, 0, MAX(0, width - pickerWidth - 48), iTermWorkspaceTabStripHeight);
+    _addWorkspace.frame = NSMakeRect(NSMaxX(_picker.frame) + 3, 4, workspaceWidth, 26);
+    _add.frame = NSMakeRect(MAX(NSMaxX(_addWorkspace.frame), width - tabWidth - 6), 4, tabWidth, 26);
+    CGFloat start = NSMaxX(_addWorkspace.frame) + 9;
+    _scroll.frame = NSMakeRect(start, 0, MAX(0, NSMinX(_add.frame) - start - 6), iTermWorkspaceTabStripHeight);
     if (_revealSelection && NSWidth(_scroll.frame) > 0) {
         [_selectedButton scrollRectToVisible:_selectedButton.bounds];
         _revealSelection = NO;
@@ -71,6 +98,10 @@
         [sender selectItemAtIndex:[sender.menu indexOfItemWithRepresentedObject:@(_selectedID)]];
         self.newWorkspace();
     }
+}
+
+- (void)addWorkspace:(id)sender {
+    self.newWorkspace();
 }
 
 - (void)add:(id)sender {

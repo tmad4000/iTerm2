@@ -860,7 +860,12 @@ typedef NS_ENUM(int, iTermShouldHaveTitleSeparator) {
                                        tabBarDelegate:self
                                              delegate:self] autorelease];
     self.window.contentView = _contentView;
-    if ([[NSUserDefaults standardUserDefaults] boolForKey:@"ShowWorkspaceTabs"]) {
+    // The Workspaces fork exposes both creation actions by default. Keep
+    // ordinary builds opt-in and honor explicit command-line overrides.
+    NSNumber *showTabs = [[iTermUserDefaults userDefaults] objectForKey:@"ShowWorkspaceTabs"];
+    BOOL workspacesBuild = [NSBundle.mainBundle.bundleIdentifier isEqualToString:@"io.ideaflow.iterm2.workspaces"] ||
+        [NSBundle.mainBundle objectForInfoDictionaryKey:@"iTermWorkspacePreviewSuite"] != nil;
+    if (showTabs ? showTabs.boolValue : workspacesBuild) {
         [self installWorkspaceTabStrip];
     }
     if (hotkeyWindowType == iTermHotkeyWindowTypeNone) {
@@ -2058,7 +2063,8 @@ ITERM_WEAKLY_REFERENCEABLE
         didMakeSession:^(PTYSession *session) {
             PTYTab *tab = [weakSelf tabForSession:session];
             if (tab && [weakSelf.tabs containsObject:tab]) {
-                [weakSelf groupTabs:@[ tab ] withName:name];
+                // The multi-selection grouping action requires at least two tabs.
+                [weakSelf addTab:tab toNewGroupWithName:name];
             }
         }];
 }

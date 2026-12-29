@@ -4,15 +4,19 @@ A workspace is a top-level iTerm tab group in one window. The horizontal row sho
 
 ## Use the row
 
-1. Show the tab bar on the left. Right-click a tab or a group and choose **Show Workspace Tabs**. The toggle applies to this window. The row uses 34 points above the terminal, so changing it can resize the terminal grid.
-2. Choose **New Workspace…** in the workspace menu. Name the workspace. iTerm creates a new tab in its own group. You can also use the native group commands to organize existing tabs.
-3. Click **+** to add a tab to the current group. For ⌘T at the end of that group, enable end placement and the Advanced setting **NewTabsOpenAtEndOfCurrentGroup**.
+1. Use the left tab bar. The Workspaces app shows the row by default when that bar is visible. In a standard build, right-click a sidebar tab or group and choose **Show Workspace Tabs**. The row uses 34 points above the terminal, so toggling it can resize the terminal grid.
+2. Click **New Workspace** next to the workspace menu. Enter a name to create a separate top-level group with one new tab. Cancelling leaves all tabs in place.
+3. Click **New Tab** at the right edge to add a tab to the current group. In Ungrouped, the new tab stays ungrouped. For ⌘T at the end of the current group, enable end placement and the Advanced setting **NewTabsOpenAtEndOfCurrentGroup**.
 4. Split the selected tab with the usual iTerm commands. Hover over the tab for its full name, tiled pane count and default split shortcuts.
 5. Use the workspace menu to return to the last selected tab in that workspace. The window remembers this selection while the row exists. A closed tab falls back to the first remaining tab. A bell marks both the tab and its workspace until iTerm clears the bell.
+
+In a narrow window, the buttons keep their distinct folder-plus and plus symbols. Hover to see the full action names. Both controls stay visible as the tab list scrolls.
 
 The native sidebar remains available for search, group editing, dragging and closing tabs. Right-click a sidebar tab to turn the row off. This leaves every tab and split in place. The row follows native tab order and does not change the arrangement format.
 
 ## Test on macOS
+
+A separate preview can specify its own settings and socket namespace with the `iTermWorkspacePreviewSuite` string in its Info.plist. Set a unique bundle identifier before signing. For a Finder launch, initialize the preview suite with TabViewType 2, HideTab false, AddNewTabAtEndOfTabs true and NewTabsOpenAtEndOfCurrentGroup true. An explicit `-suite` overrides that namespace.
 
 For a separate development instance, launch a distinct build with its own suite. These arguments apply to the preview process.
 
@@ -31,3 +35,5 @@ clang -Werror -Wall -fobjc-arc -framework Cocoa -I sources/TerminalView \
 ```
 
 The ModernTests scheme includes `MultiTabSelectionActionsTests/testWorkspaceTabsPreserveNativeSplits`. It opens its own fixture window. It checks a nested group, tab selection, a native vertical split and turning the row off.
+
+The native `MultiTabSelectionActionsTests/testWorkspaceCreationButtons` test clicks both buttons. It cancels the name prompt, adds a tab inside a group, creates a named workspace and adds a second tab there. It checks that the original split panes stay together.

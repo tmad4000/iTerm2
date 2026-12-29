@@ -35,6 +35,12 @@ int main(int argc, const char *argv[]) {
         NSPopUpButton *picker = (id)strip.subviews[0];
         NSScrollView *scroll = (id)strip.subviews[1];
         NSButton *add = (id)strip.subviews[2];
+        NSButton *workspace = (id)strip.subviews[3];
+        assert([workspace.title isEqualToString:@"New Workspace"] && [add.title isEqualToString:@"New Tab"]);
+        assert(workspace.action != add.action && workspace.image && add.image);
+        assert(NSMaxX(picker.frame) <= NSMinX(workspace.frame));
+        assert(NSMaxX(workspace.frame) <= NSMinX(scroll.frame) && NSMaxX(scroll.frame) <= NSMinX(add.frame));
+        assert(workspace.imagePosition == NSImageLeading && add.imagePosition == NSImageLeading);
         NSView *document = scroll.documentView;
         assert(picker.numberOfItems == 5 && picker.indexOfSelectedItem == 0);
         assert(document.subviews.count == 3 && picker.selectedItem.image);
@@ -54,7 +60,9 @@ int main(int argc, const char *argv[]) {
         [(NSButton *)document.subviews[0] performClick:nil];
         assert(selected == 1);
         [add performClick:nil];
-        assert(added == 1);
+        assert(added == 1 && created == 0);
+        [workspace performClick:nil];
+        assert(created == 1 && added == 1);
         [strip updateTabs:tabs selectedID:4];
         assert(document.subviews.count == 1 && document.subviews[0].tag == 4);
         [picker selectItemAtIndex:0];
@@ -64,7 +72,7 @@ int main(int argc, const char *argv[]) {
         assert(document.subviews.count == 1 && document.subviews[0].tag == 5);
         [picker selectItemAtIndex:4];
         [picker sendAction:picker.action to:picker.target];
-        assert(created == 1 && picker.indexOfSelectedItem == 2);
+        assert(created == 2 && picker.indexOfSelectedItem == 2);
         [strip updateTabs:@[tabs[0], tabs[4]] selectedID:5];
         [picker selectItemAtIndex:0];
         [picker sendAction:picker.action to:picker.target];
@@ -77,9 +85,21 @@ int main(int argc, const char *argv[]) {
         [strip updateTabs:many selectedID:24];
         [strip layoutSubtreeIfNeeded];
         assert(NSIntersectsRect(document.visibleRect, document.subviews.lastObject.frame));
+        assert(workspace.imagePosition == NSImageOnly && add.imagePosition == NSImageOnly);
+        assert(NSMaxX(workspace.frame) <= NSMinX(scroll.frame) && NSMaxX(scroll.frame) <= NSMinX(add.frame));
+        assert([workspace.toolTip containsString:@"New Workspace"] && [add.toolTip containsString:@"New Tab"]);
+        [workspace performClick:nil];
+        [add performClick:nil];
+        assert(created == 3 && added == 2);
+        if (argc == 2) {
+            NSBitmapImageRep *rep = [strip bitmapImageRepForCachingDisplayInRect:strip.bounds];
+            [strip cacheDisplayInRect:strip.bounds toBitmapImageRep:rep];
+            NSString *path = [NSString stringWithFormat:@"%s/workspace-tabs-compact.png", argv[1]];
+            assert([[rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}] writeToFile:path atomically:YES]);
+        }
         [strip updateTabs:many selectedID:1];
         [strip layoutSubtreeIfNeeded];
         assert(NSIntersectsRect(document.visibleRect, document.subviews.firstObject.frame));
-        puts("PASS: scoped tabs, pane count, bell, native actions, workspace memory, duplicate labels, cancellation, closed tabs, overflow");
+        puts("PASS: scoped tabs, pane count, bell, separate creation buttons, compact buttons, workspace memory, duplicate labels, cancellation, closed tabs, overflow");
     }
 }

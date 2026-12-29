@@ -261,6 +261,70 @@ final class MultiTabSelectionActionsTests: XCTestCase, iTermWarningHandler {
         XCTAssertEqual(try tabs(), original)
     }
 
+    func testWorkspaceCreationButtons() throws {
+        let fixture = try XCTUnwrap(fixture)
+        let old = try tabs()
+        try click(old[0])
+        try group([old[0], old[1]], id: "App")
+        try group([old[2], old[3]], id: "Docs")
+        let left = try XCTUnwrap(old[0].tiledSessions()?.first)
+        let right = fixture.split(left, vertically: true)
+        let position = iTermPreferences.int(forKey: kPreferenceKeyTabPosition)
+        defer { iTermPreferences.setInt(position, forKey: kPreferenceKeyTabPosition) }
+        iTermPreferences.setInt(PSMTabPosition.leftTab.rawValue, forKey: kPreferenceKeyTabPosition)
+        _ = fixture.terminal.perform(NSSelectorFromString("refreshTerminal:"), with: nil)
+        let root = try XCTUnwrap(fixture.window.contentView)
+        let toggle = try XCTUnwrap(contextMenu(for: old[0]).item(withTitle: "Show Workspace Tabs"))
+        let action = try XCTUnwrap(toggle.action)
+        XCTAssertTrue(NSApp.sendAction(action, to: fixture.terminal, from: toggle))
+        root.layoutSubtreeIfNeeded()
+        let strip = try XCTUnwrap(root.subviews.first { NSStringFromClass(type(of: $0)) == "iTermWorkspaceTabStrip" })
+        let buttons = strip.subviews.compactMap { $0 as? NSButton }
+        let workspace = try XCTUnwrap(buttons.first { $0.title == "New Workspace" })
+        let tab = try XCTUnwrap(buttons.first { $0.title == "New Tab" })
+        XCTAssertFalse(workspace.isHiddenOrHasHiddenAncestor)
+        XCTAssertFalse(tab.isHiddenOrHasHiddenAncestor)
+        XCTAssertFalse(workspace.frame.intersects(tab.frame))
+        XCTAssertNotEqual(workspace.action, tab.action)
+
+        // Respond only to the name prompt running inside this test host.
+        func create(_ name: String?) {
+            let timer = Timer(timeInterval: 0.05, repeats: true) { timer in
+                guard let window = NSApp.modalWindow else { return }
+                timer.invalidate()
+                guard let field = window.initialFirstResponder as? NSTextField else {
+                    XCTFail("Missing workspace name field")
+                    NSApp.stopModal(withCode: .alertSecondButtonReturn)
+                    return
+                }
+                field.stringValue = name ?? ""
+                NSApp.stopModal(withCode: name == nil ? .alertSecondButtonReturn : .alertFirstButtonReturn)
+            }
+            RunLoop.main.add(timer, forMode: .modalPanel)
+            defer { timer.invalidate() }
+            workspace.performClick(nil)
+            XCTAssertFalse(timer.isValid, "Expected a workspace name prompt")
+        }
+        create(nil)
+        XCTAssertEqual(try tabs(), old)
+        tab.performClick(nil)
+        waitUntil("a tab in App") { fixture.terminal.tabs(inGroup: "App").count == 3 }
+        XCTAssertEqual(try tabs().map { $0.tabGroupID }, ["App", "App", "App", "Docs", "Docs"])
+        create("Research")
+        waitUntil("separate workspace") { fixture.terminal.currentTab()?.tabGroupName == "Research" }
+        let first = try XCTUnwrap(fixture.terminal.currentTab())
+        let groupID = try XCTUnwrap(first.tabGroupID)
+        XCTAssertNotEqual(groupID, "App")
+        XCTAssertNotEqual(groupID, "Docs")
+        XCTAssertEqual(fixture.terminal.tabs(inGroup: groupID), [first])
+        tab.performClick(nil)
+        waitUntil("a second tab in Research") { fixture.terminal.tabs(inGroup: groupID).count == 2 }
+        XCTAssertEqual(try tabs().count, 7)
+        XCTAssertEqual(fixture.terminal.tabs(inGroup: "App").count, 3)
+        XCTAssertEqual(fixture.terminal.tabs(inGroup: "Docs"), [old[2], old[3]])
+        XCTAssertTrue(old[0].sessionRight(of: left) === right)
+    }
+
     // MARK: - The menu
 
     func testContextMenuOnASelectedTabActsOnTheSelection() throws {
