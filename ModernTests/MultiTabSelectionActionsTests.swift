@@ -210,34 +210,44 @@ final class MultiTabSelectionActionsTests: XCTestCase, iTermWarningHandler {
         let right = fixture.split(left, vertically: true)
         let position = iTermPreferences.int(forKey: kPreferenceKeyTabPosition)
         defer { iTermPreferences.setInt(position, forKey: kPreferenceKeyTabPosition) }
-        iTermPreferences.setInt(2, forKey: kPreferenceKeyTabPosition)
+        iTermPreferences.setInt(PSMTabPosition.leftTab.rawValue, forKey: kPreferenceKeyTabPosition)
+        // Changing the preference alone leaves a top bar in its title bar
+        // accessory. Settings also sends the terminal refresh notification.
+        _ = fixture.terminal.perform(NSSelectorFromString("refreshTerminal:"), with: nil)
         let root = try XCTUnwrap(fixture.window.contentView)
         let toggle = try XCTUnwrap(contextMenu(for: original[0]).item(withTitle: "Show Workspace Tabs"))
         let action = try XCTUnwrap(toggle.action)
         XCTAssertTrue(NSApp.sendAction(action, to: fixture.terminal, from: toggle))
-        func flush() {
-            RunLoop.current.run(until: Date().addingTimeInterval(0.05))
-            root.layoutSubtreeIfNeeded()
-        }
-        flush()
+        root.layoutSubtreeIfNeeded()
         let strip = try XCTUnwrap(root.subviews.first { NSStringFromClass(type(of: $0)) == "iTermWorkspaceTabStrip" })
         XCTAssertFalse(strip.isHidden)
         let picker = try XCTUnwrap(strip.subviews.compactMap { $0 as? NSPopUpButton }.first)
         let scroll = try XCTUnwrap(strip.subviews.compactMap { $0 as? NSScrollView }.first)
         let document = try XCTUnwrap(scroll.documentView)
-        XCTAssertEqual(document.subviews.count, 2)
+        // The row coalesces native updates on the main queue. Wait for the
+        // correct button IDs before clicking, even under Address Sanitizer.
+        func waitForRow(_ index: Int) {
+            let ids = original[index..<(index + 2)].map { Int($0.uniqueId) }
+            waitUntil("workspace buttons for tab index \(index)") {
+                document.subviews.map { $0.tag } == ids
+            }
+            root.layoutSubtreeIfNeeded()
+        }
+        waitForRow(0)
         let tabView = try XCTUnwrap(original[0].tabViewItem?.tabView)
         XCTAssertEqual(tabView.frame.maxY, strip.frame.minY, accuracy: 1)
         func switchTo(_ index: Int) {
             picker.selectItem(at: index)
             XCTAssertTrue(picker.sendAction(picker.action, to: picker.target))
-            flush()
+            waitForRow(index * 2)
         }
         switchTo(1)
         XCTAssertTrue(fixture.terminal.currentTab() === original[2])
         let last = try XCTUnwrap(document.subviews.last as? NSButton)
         last.performClick(nil)
-        flush()
+        waitUntil("workspace remembers the selected tab") {
+            (picker.selectedItem?.representedObject as? NSNumber)?.intValue == Int(original[3].uniqueId)
+        }
         XCTAssertTrue(fixture.terminal.currentTab() === original[3])
         switchTo(0)
         XCTAssertTrue(fixture.terminal.currentTab() === original[0])
@@ -245,7 +255,7 @@ final class MultiTabSelectionActionsTests: XCTestCase, iTermWarningHandler {
         switchTo(1)
         XCTAssertTrue(fixture.terminal.currentTab() === original[3])
         XCTAssertTrue(NSApp.sendAction(action, to: fixture.terminal, from: toggle))
-        flush()
+        root.layoutSubtreeIfNeeded()
         XCTAssertNil(strip.superview)
         XCTAssertTrue(original[0].sessionRight(of: left) === right)
         XCTAssertEqual(try tabs(), original)
