@@ -98,7 +98,10 @@
 extern const NSInteger iTermRootTerminalViewWindowNumberLabelMargin;
 extern const NSInteger iTermRootTerminalViewWindowNumberLabelWidth;
 
+@class iTermWorkspaceTabStrip;
+
 @interface iTermRootTerminalView : SolidColorView
+@property(nonatomic, strong) iTermWorkspaceTabStrip *workspaceTabStrip;
 
 // TODO: Get rid of this
 @property(nonatomic, weak) id<iTermRootTerminalViewDelegate> delegate;

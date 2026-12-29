@@ -108,6 +108,7 @@
 #import "iTermRecordingCodec.h"
 #import "iTermRestorableStateController.h"
 #import "iTermRootTerminalView.h"
+#import "iTermWorkspaceTabStrip.h"
 #import "iTermSavePanel.h"
 #import "iTermScriptFunctionCall.h"
 #import "iTermSecureKeyboardEntryController.h"
@@ -295,6 +296,7 @@ typedef NS_ENUM(int, iTermShouldHaveTitleSeparator) {
 @end
 
 @implementation PseudoTerminal {
+    BOOL _workspaceRefreshPending;
 
     // Rich tab content. The window follows the profile it was created with,
     // found by the GUID under iTermTabContentFollowedProfileGUIDKey in
@@ -858,6 +860,9 @@ typedef NS_ENUM(int, iTermShouldHaveTitleSeparator) {
                                        tabBarDelegate:self
                                              delegate:self] autorelease];
     self.window.contentView = _contentView;
+    if ([[NSUserDefaults standardUserDefaults] boolForKey:@"ShowWorkspaceTabs"]) {
+        [self installWorkspaceTabStrip];
+    }
     if (hotkeyWindowType == iTermHotkeyWindowTypeNone) {
         self.window.alphaValue = 1;
     } else {
@@ -1993,13 +1998,120 @@ ITERM_WEAKLY_REFERENCEABLE
     return (PTYTab *)session.delegate;
 }
 
+#pragma mark - Workspace tabs
+
+- (void)appendWorkspaceToggleToMenu:(NSMenu *)menu {
+    if ([iTermPreferences intForKey:kPreferenceKeyTabPosition] != PSMTab_LeftTab) {
+        return;
+    }
+    [menu addItem:NSMenuItem.separatorItem];
+    NSMenuItem *item = [menu addItemWithTitle:@"Show Workspace Tabs"
+                                       action:@selector(toggleWorkspaceTabs:)
+                                keyEquivalent:@""];
+    item.target = self;
+    item.state = _contentView.workspaceTabStrip ? NSControlStateValueOn : NSControlStateValueOff;
+}
+
+- (void)toggleWorkspaceTabs:(id)sender {
+    if (_contentView.workspaceTabStrip) {
+        [_contentView.workspaceTabStrip removeFromSuperview];
+        _contentView.workspaceTabStrip = nil;
+    } else {
+        [self installWorkspaceTabStrip];
+    }
+    [self repositionWidgets];
+    [self fitTabsToWindow];
+}
+
+- (void)installWorkspaceTabStrip {
+    iTermWorkspaceTabStrip *strip = [[[iTermWorkspaceTabStrip alloc] initWithFrame:NSZeroRect] autorelease];
+    __weak __typeof(self) weakSelf = self;
+    strip.selectTab = ^(int tabID) {
+        PTYTab *tab = [weakSelf tabWithUniqueId:tabID];
+        if (tab) {
+            [weakSelf.tabView selectTabViewItem:tab.tabViewItem];
+        }
+        [weakSelf scheduleWorkspaceRefresh];
+    };
+    strip.newTab = ^{
+        if (weakSelf == [iTermController sharedInstance].currentTerminal && ![weakSelf tryNewTabInCurrentGroup]) {
+            [weakSelf newTabAtIndex:weakSelf.numberOfTabs joiningGroup:nil];
+        }
+    };
+    strip.newWorkspace = ^{
+        [weakSelf createWorkspace];
+    };
+    _contentView.workspaceTabStrip = strip;
+    [_contentView addSubview:strip];
+    [self scheduleWorkspaceRefresh];
+}
+
+// Name a new tab only. Never adopt the current tab or move its panes.
+- (void)createWorkspace {
+    NSString *name = [self promptForTabGroupName:@"" title:@"New Workspace"];
+    if (!name.length || self != [iTermController sharedInstance].currentTerminal) {
+        return;
+    }
+    __weak __typeof(self) weakSelf = self;
+    [[[iTermApplication sharedApplication] delegate]
+        newTabAtIndex:@(self.numberOfTabs)
+        didMakeSession:^(PTYSession *session) {
+            PTYTab *tab = [weakSelf tabForSession:session];
+            if (tab && [weakSelf.tabs containsObject:tab]) {
+                [weakSelf groupTabs:@[ tab ] withName:name];
+            }
+        }];
+}
+
+// Native selection, grouping and title notifications often arrive together.
+// Snapshot them after iTerm finishes updating the tab view.
+- (void)scheduleWorkspaceRefresh {
+    if (!_contentView.workspaceTabStrip || _workspaceRefreshPending) {
+        return;
+    }
+    _workspaceRefreshPending = YES;
+    __weak __typeof(self) weakSelf = self;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [weakSelf refreshWorkspaceTabs];
+    });
+}
+
+- (void)refreshWorkspaceTabs {
+    _workspaceRefreshPending = NO;
+    if (!_contentView.workspaceTabStrip) {
+        return;
+    }
+    NSMutableArray *tabs = [NSMutableArray array];
+    for (PTYTab *tab in self.tabs) {
+        iTermWorkspaceTab *item = [[[iTermWorkspaceTab alloc] init] autorelease];
+        item.tabID = tab.uniqueId;
+        item.workspaceID = tab.tabGroupTopLevelID ?: @"";
+        item.workspaceName = item.workspaceID.length ? [tab nameOfTabGroup:item.workspaceID] : @"Ungrouped";
+        if (!item.workspaceName.length) {
+            item.workspaceName = @"Untitled workspace";
+        }
+        item.title = [tab.tabViewItem.label removingHTMLFromTabTitleIfNeeded];
+        if (!item.title.length) {
+            item.title = @"Terminal";
+        }
+        item.panes = tab.tiledSessions.count;
+        item.bell = tab.attentionCandidate.ringingBell;
+        [tabs addObject:item];
+    }
+    [_contentView.workspaceTabStrip updateTabs:tabs selectedID:self.currentTab.uniqueId];
+}
+
+#pragma mark - Tab titles
+
 - (void)tabTitleDidChange:(PTYTab *)tab {
+    [self scheduleWorkspaceRefresh];
     [self updateTouchBarIfNeeded:NO];
     [self checkTabRenamedDuringSearch:tab];
     [self tabBarSearchTextDidChange];
 }
 
 - (void)tabLabelDidChange:(PTYTab *)tab {
+    [self scheduleWorkspaceRefresh];
     [self checkTabRenamedDuringSearch:tab];
     [self tabBarSearchTextDidChange];
 }
@@ -8505,6 +8617,7 @@ hidingToolbeltShouldResizeWindow:(BOOL)hidingToolbeltShouldResizeWindow
 }
 
 - (void)tabView:(NSTabView *)tabView didSelectTabViewItem:(NSTabViewItem *)tabViewItem {
+    [self scheduleWorkspaceRefresh];
     RLog(@"Did select tab view %@", tabViewItem);
     [_contentView.tabBarControl setFlashing:YES];
 
@@ -9980,6 +10093,7 @@ hidingToolbeltShouldResizeWindow:(BOOL)hidingToolbeltShouldResizeWindow
         item.target = self;
     }
 
+    [self appendWorkspaceToggleToMenu:rootMenu];
     return rootMenu;
 }
 
@@ -10523,6 +10637,7 @@ hidingToolbeltShouldResizeWindow:(BOOL)hidingToolbeltShouldResizeWindow
 // Piggybacks on updateTabColors, which already runs wherever membership/order
 // can change.
 - (void)updateTabGroups {
+    [self scheduleWorkspaceRefresh];
     PSMTabBarControl *control = _contentView.tabBarControl;
     if (!control) {
         return;
@@ -11980,6 +12095,7 @@ deferringExpansion:(BOOL)deferExpansion {
             [self addTabGroupNestingItemsToMenu:menu forGroupID:groupID];
         }
     }
+    [self appendWorkspaceToggleToMenu:menu];
     return menu;
 }
 
@@ -16793,6 +16909,10 @@ static BOOL iTermApproximatelyEqualRects(NSRect lhs, NSRect rhs, double epsilon)
                 }
                 break;
             case PSMTab_LeftTab:
+                if (_contentView.workspaceTabStrip) {
+                    decorationSize.height += iTermWorkspaceTabStripHeight;
+                }
+                // fall through
             case PSMTab_RightTab:
                 if (self.tabs.count == 1 && self.tabs.firstObject.reportIdeal) {
                     // Initial setup. Do this so we can get the initial session's desired number of columns. Issue 8365.
@@ -17494,6 +17614,9 @@ typedef NS_ENUM(NSUInteger, iTermBroadcastCommand) {
 }
 
 - (BOOL)validateMenuItem:(NSMenuItem *)item {
+    if (item.action == @selector(toggleWorkspaceTabs:)) {
+        return YES;
+    }
     if (item.action && [[self tabActionsDisabledDuringSearch] containsObject:NSStringFromSelector(item.action)] &&
         [self isSearchingTabBar]) {
         return NO;
@@ -19363,6 +19486,7 @@ typedef NS_ENUM(NSUInteger, iTermBroadcastCommand) {
 }
 
 - (void)tab:(PTYTab *)tab didChangeIcon:(NSImage *)icon {
+    [self scheduleWorkspaceRefresh];
     [_contentView.tabBarControl setIcon:icon forTabWithIdentifier:tab];
     if (tab.tabGroupID.length > 0 && tab.tabGroupCollapsed) {
         // The tab's own cell isn't drawn while its group is collapsed. Its icon
@@ -19500,6 +19624,7 @@ typedef NS_ENUM(NSUInteger, iTermBroadcastCommand) {
 }
 
 - (void)numberOfSessionsDidChangeInTab:(PTYTab *)tab {
+    [self scheduleWorkspaceRefresh];
     [self updateSessionProgressBarVisibility];
     if (tab == self.currentTab) {
         [self updateUseTransparency];

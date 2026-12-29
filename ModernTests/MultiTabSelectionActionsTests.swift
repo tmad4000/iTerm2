@@ -197,6 +197,60 @@ final class MultiTabSelectionActionsTests: XCTestCase, iTermWarningHandler {
         return tabs.map { $0.titleOverride ?? "?" }
     }
 
+    // Switch workspaces via the actual popup and verify both the native split
+    // and the selected tab survive a round trip, including a nested group.
+    func testWorkspaceTabsPreserveNativeSplits() throws {
+        let fixture = try XCTUnwrap(fixture)
+        let original = try tabs()
+        try click(original[0])
+        try group([original[0]], id: "App")
+        try group([original[1]], id: "Nested", parent: "App")
+        try group([original[2], original[3]], id: "Docs")
+        let left = try XCTUnwrap(original[0].tiledSessions()?.first)
+        let right = fixture.split(left, vertically: true)
+        let position = iTermPreferences.int(forKey: kPreferenceKeyTabPosition)
+        defer { iTermPreferences.setInt(position, forKey: kPreferenceKeyTabPosition) }
+        iTermPreferences.setInt(2, forKey: kPreferenceKeyTabPosition)
+        let root = try XCTUnwrap(fixture.window.contentView)
+        let toggle = try XCTUnwrap(contextMenu(for: original[0]).item(withTitle: "Show Workspace Tabs"))
+        let action = try XCTUnwrap(toggle.action)
+        XCTAssertTrue(NSApp.sendAction(action, to: fixture.terminal, from: toggle))
+        func flush() {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+            root.layoutSubtreeIfNeeded()
+        }
+        flush()
+        let strip = try XCTUnwrap(root.subviews.first { NSStringFromClass(type(of: $0)) == "iTermWorkspaceTabStrip" })
+        XCTAssertFalse(strip.isHidden)
+        let picker = try XCTUnwrap(strip.subviews.compactMap { $0 as? NSPopUpButton }.first)
+        let scroll = try XCTUnwrap(strip.subviews.compactMap { $0 as? NSScrollView }.first)
+        let document = try XCTUnwrap(scroll.documentView)
+        XCTAssertEqual(document.subviews.count, 2)
+        let tabView = try XCTUnwrap(original[0].tabViewItem?.tabView)
+        XCTAssertEqual(tabView.frame.maxY, strip.frame.minY, accuracy: 1)
+        func switchTo(_ index: Int) {
+            picker.selectItem(at: index)
+            XCTAssertTrue(picker.sendAction(picker.action, to: picker.target))
+            flush()
+        }
+        switchTo(1)
+        XCTAssertTrue(fixture.terminal.currentTab() === original[2])
+        let last = try XCTUnwrap(document.subviews.last as? NSButton)
+        last.performClick(nil)
+        flush()
+        XCTAssertTrue(fixture.terminal.currentTab() === original[3])
+        switchTo(0)
+        XCTAssertTrue(fixture.terminal.currentTab() === original[0])
+        XCTAssertTrue(original[0].sessionRight(of: left) === right)
+        switchTo(1)
+        XCTAssertTrue(fixture.terminal.currentTab() === original[3])
+        XCTAssertTrue(NSApp.sendAction(action, to: fixture.terminal, from: toggle))
+        flush()
+        XCTAssertNil(strip.superview)
+        XCTAssertTrue(original[0].sessionRight(of: left) === right)
+        XCTAssertEqual(try tabs(), original)
+    }
+
     // MARK: - The menu
 
     func testContextMenuOnASelectedTabActsOnTheSelection() throws {

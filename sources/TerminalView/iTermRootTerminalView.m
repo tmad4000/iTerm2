@@ -7,6 +7,7 @@
 //
 
 #import "iTermRootTerminalView.h"
+#import "iTermWorkspaceTabStrip.h"
 
 #import "DebugLogging.h"
 #import "iTermLayoutCalculatorTypes.h"
@@ -2104,7 +2105,13 @@ static NSColor *iTermWindowBorderColorFromSetting(NSString *setting) {
 
     // Apply tab view frame
     DLog(@"repositionWidgets - Set tab view frame to %@", NSStringFromRect(outputs.tabViewFrame));
-    self.tabView.frame = outputs.tabViewFrame;
+    NSRect terminalFrame = outputs.tabViewFrame;
+    if (self.workspaceTabStrip && !self.workspaceTabStrip.hidden) {
+        NSRect stripFrame;
+        NSDivideRect(outputs.tabViewFrame, &stripFrame, &terminalFrame, iTermWorkspaceTabStripHeight, NSMaxYEdge);
+        self.workspaceTabStrip.frame = stripFrame;
+    }
+    self.tabView.frame = terminalFrame;
 
     // Layout status bar using calculator outputs
     [self layoutStatusBarWithOutputs:outputs window:thisWindow];
@@ -2363,6 +2370,10 @@ static NSColor *iTermWindowBorderColorFromSetting(NSString *setting) {
         [self constrainToolbeltWidth];
     }
     _tabViewFrameReduced = NO;
+    if (self.workspaceTabStrip) {
+        self.workspaceTabStrip.hidden = ![self tabBarShouldBeVisible] || self.tabBarControl.flashing ||
+            [iTermPreferences intForKey:kPreferenceKeyTabPosition] != PSMTab_LeftTab;
+    }
     if (![self tabBarShouldBeVisible]) {
         [self layoutSubviewsWithHiddenTabBarForWindow:thisWindow];
     } else {
